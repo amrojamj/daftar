@@ -79,6 +79,8 @@ a.btn{font:600 .88rem var(--f-body);border-radius:10px;padding:8px 12px;border:1
 .row .note{font-size:.82rem;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
 .row .side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .amt{font-family:var(--f-display);font-weight:700;font-variant-numeric:tabular-nums}
+.mnav{display:flex;align-items:center;justify-content:space-between;gap:8px}.mnav b{font-size:1.05rem}
+.pchips{display:flex;gap:6px;flex-wrap:wrap;margin:-4px 0 2px}.pchips button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:999px;padding:5px 12px;font:600 .8rem var(--f-body);cursor:pointer}.pchips button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
 .pill{display:inline-block;border-radius:999px;padding:2px 10px;font-size:.8rem;font-weight:600;white-space:nowrap}
 .pill.bad{background:var(--bad-soft);color:var(--bad)} .pill.warn{background:var(--warn-soft);color:var(--warn)}
 .pill.good{background:var(--good-soft);color:var(--good)} .pill.none{background:var(--sunk);color:var(--muted)}
@@ -797,6 +799,7 @@ header h1#pageTitle{font-weight:800}
     <label class="f">التاريخ<input type="date" id="payDate" required></label>
     <label class="f">المبلغ (ريال)<input type="number" id="payAmt" min="0" step="1" required></label>
   </div>
+  <div class="pchips" id="payChips"></div>
   <label class="f">طريقة الدفع<select id="payMethod"><option>منصة إيجار</option><option>تحويل بنكي</option><option>نقدًا</option><option>شيك</option><option>عن طريق المحكمة</option></select></label>
   <label class="f">ملاحظة<input id="payNote" placeholder="اختياري"></label>
   <label style="display:flex;gap:8px;align-items:center;font-size:.9rem"><input type="checkbox" id="payAdvance" style="width:auto" checked> انقل موعد الدفعة القادمة للموعد اللي بعده</label>
@@ -983,6 +986,7 @@ function waLink(u){
 
 function paidFor(u,d){return state.pays.filter(p=>p.unitId===u.id&&p.forDue===d).reduce((a,p)=>a+(+p.amount||0),0)}
 function remainFor(u){const i=inst(u);if(!i||!u.due)return 0;const s=paidFor(u,u.due);return s>0&&s<i-1?Math.round(i-s):0}
+function owed(u){const i=inst(u)||0;return Math.max(0,overdueCount(u)*i-paidFor(u,u.due))}
 function partPill(u){const r=remainFor(u);return r?`<span class="pill warn">مسدد جزئي · باقي ${fmt(r)}</span>`:''}
 function ejOf(u){return state.ejar.find(e=>e.unitId===u.id)||null}
 function ejKind(u){const e=ejOf(u);if(!e||vacant(u)||fam(u))return '';const ua=+e.unpaidAmt||0;if(!ua)return 'ok';return (days(u.due)??0)<0?'late':'gap'}
@@ -1104,15 +1108,16 @@ function renderToday(){
   const dt=['الأحد','الاثنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'][t.getDay()]+' '+dmy(iso(t));
   const cash=state.pays.filter(p=>(p.date||'').startsWith(key)).reduce((a,p)=>a+(+p.amount||0),0);
   const late=U.filter(u=>(days(u.due)??0)<0&&!promised(u)).sort((a,b)=>days(a.due)-days(b.due));
-  const lateAmt=late.reduce((a,u)=>a+overdueCount(u)*(inst(u)||0),0);
+  const lateAmt=late.reduce((a,u)=>a+owed(u),0);
   const prom=U.filter(promised).sort((a,b)=>promK(a)-promK(b));
   const week=U.filter(u=>{const k=days(u.due);return k!=null&&k>=0&&k<=7}).sort((a,b)=>days(a.due)-days(b.due));
   const rq=state.reqs.filter(r=>r.status==='جديد');
   const ends=U.filter(u=>{const k=days(u.contractEnd);return k!=null&&k>=0&&k<=30&&u.renewStatus!=='وافق — ينتظر العقد'});
   const act=u=>`${state.canWrite?`<button class="mini p" type="button" data-pay="${u.id}">دفع</button>`:''}${u.phone?`<a class="mini" href="${waLink(u)}" target="_blank" rel="noopener">واتساب</a>`:''}`;
-  const row=(u,pill,amt)=>`<div class="li"><div class="t"><b data-prof="${u.id}">${esc(label(u))}</b><span>${esc(nmS(u))}</span></div><div class="r">${amt?`<span class="amt num">${fmt(amt)}</span>`:''}${pill}${act(u)}</div></div>`;
+  const row=(u,pill,amt)=>(pill=partPill(u)+pill,`<div class="li"><div class="t"><b data-prof="${u.id}">${esc(label(u))}</b><span>${esc(nmS(u))}</span></div><div class="r">${amt?`<span class="amt num">${fmt(amt)}</span>`:''}${pill}${act(u)}</div></div>`);
   const sec=(h,n,html)=>n?`<section class="panel tsec"><h3>${h} <small>${n}</small></h3>${html}</section>`:'';
-  const total=late.length+prom.length+week.length+rq.length+ends.length;
+  const partL=U.filter(u=>remainFor(u)>0&&!late.includes(u)&&!prom.includes(u)&&!week.includes(u));
+  const total=late.length+prom.length+week.length+rq.length+ends.length+partL.length;
   const AU=state.units, vacN=AU.filter(vacant).length, famN=AU.filter(fam).length, totR=U.reduce((a,u)=>a+(+u.rent||0),0);
   const BG={};AU.forEach(u=>{const k=bName(u);const g=BG[k]=BG[k]||{n:0,r:0};g.n++;if(!vacant(u)&&!fam(u))g.r+=(+u.rent||0)});
   return `<div class="hello"><div class="d">${dt}</div></div>
@@ -1122,10 +1127,11 @@ function renderToday(){
   <div class="tsum"><div data-go="money"><span>وصلك في ${MONTHS[m]}</span><b class="num">${fmt(cash)}</b><small>ريال</small></div><div class="${late.length?'bad':''}" data-go="due"><span>متأخر</span><b class="num">${fmt(lateAmt)}</b><small>${late.length} مستأجر</small></div><div data-go="due"><span>يحل خلال أسبوع</span><b class="num">${fmt(week.reduce((a,u)=>a+(inst(u)||0),0))}</b><small>${week.length} دفعة</small></div></div>
   <div class="qa3">${state.canWrite?'<button class="btn primary" type="button" data-qa="pay">+ سجّل دفعة</button><button class="btn" type="button" data-qa="exp">+ مصروف</button>':''}<button class="btn" type="button" data-qa="wk">ملخص لفراس</button></div>
   <h2 class="todo-h">${total?'لازم تتابعه':'ما عليك شي اليوم'}</h2>
-  ${sec('متأخرين',late.length,late.map(u=>row(u,broke(u)?'<span class="pill bad">أخلف الوعد</span>':`<span class="pill bad">${-days(u.due)} يوم</span>`,overdueCount(u)*(inst(u)||0))).join(''))}
-  ${sec('وعدوا يدفعون',prom.length,prom.map(u=>row(u,`<span class="pill prom">وعد ${dmy(u.promise).slice(0,5)}</span>`,overdueCount(u)*(inst(u)||0))).join(''))}
+  ${sec('متأخرين',late.length,late.map(u=>row(u,broke(u)?'<span class="pill bad">أخلف الوعد</span>':`<span class="pill bad">${-days(u.due)} يوم</span>`,owed(u))).join(''))}
+  ${sec('وعدوا يدفعون',prom.length,prom.map(u=>row(u,`<span class="pill prom">وعد ${dmy(u.promise).slice(0,5)}</span>`,owed(u))).join(''))}
   ${sec('يحل خلال أسبوع',week.length,week.map(u=>row(u,`<span class="pill warn">${days(u.due)===0?'اليوم':dmy(u.due).slice(0,5)}</span>`,inst(u))).join(''))}
   ${sec('طلبات صيانة جديدة',rq.length,rq.map(r=>`<div class="li"><div class="t"><b>${esc((r.loc||'')+' · '+(r.unitText||''))}</b><span>${esc(r.desc||'')}</span></div><div class="r"><button class="mini" type="button" data-go="reqs">فتح</button></div></div>`).join(''))}
+  ${sec('مسددين جزئياً',partL.length,partL.map(u=>row(u,'',remainFor(u))).join(''))}
   ${sec('عقود تنتهي خلال شهر',ends.length,ends.map(u=>`<div class="li"><div class="t"><b data-prof="${u.id}">${esc(label(u))}</b><span>${esc(nmS(u))}</span></div><div class="r"><span class="pill warn">${dmy(u.contractEnd).slice(0,5)}</span><button class="mini" type="button" data-go="contracts">التجديد</button></div></div>`).join(''))}
   <div class="tlinks"><button class="mini" type="button" data-go="due">كل المستحقات</button><button class="mini" type="button" data-go="ejar">مقارنة إيجار</button></div>`;
 }
@@ -1140,15 +1146,19 @@ function renderBldg(){
   <div class="ulist">${us.map(u=>{const [c,tx]=tileCls(u);const i=inst(u);return `<div class="urow t-${c}" data-prof="${u.id}"><div class="un"><b>${esc(u.unit)}</b><span>${esc(nmS(u)||'—')}</span></div><div class="ui">${i?`<span class="num">${fmt(i)}${+u.n===12?' / شهر':''}</span>`:''}<span class="ts">${esc(tx)}</span></div></div>`}).join('')}</div>`;
 }
 function renderMoney(){
-  const t=today(),y=t.getFullYear(),m=t.getMonth(),key=y+'-'+pad(m+1);
+  const t=today();if(state.mOff==null)state.mOff=0;const md=new Date(t.getFullYear(),t.getMonth()+state.mOff,1),y=md.getFullYear(),m=md.getMonth(),key=y+'-'+pad(m+1),cur=state.mOff===0;
   const cin=state.pays.filter(p=>(p.date||'').startsWith(key)).reduce((a,p)=>a+(+p.amount||0),0);
   const out=state.exps.filter(x=>(x.date||'').startsWith(key)).reduce((a,x)=>a+(+x.amount||0),0);
-  const M=mStats(y,m,''),last=state.pays.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,6);
+  const M=mStats(y,m,''),mp=state.pays.filter(p=>(p.date||'').startsWith(key)).sort((a,b)=>(b.date||'').localeCompare(a.date||'')),last=cur?state.pays.slice().sort((a,b)=>(b.date||'').localeCompare(a.date||'')).slice(0,6):mp;
+  const byM={};mp.forEach(p=>{const k=p.method||'أخرى';byM[k]=(byM[k]||0)+(+p.amount||0)});
+  const me=state.exps.filter(x=>(x.date||'').startsWith(key)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const lk=(k,tt,s)=>`<button type="button" class="mi" data-go="${k}"><span class="mt"><b>${tt}</b><small>${s}</small></span><span class="ma" aria-hidden="true">‹</span></button>`;
-  return `<div class="mcard"><div class="mh">${MONTHS[m]} ${y}</div><div class="mg"><div><span>دخل</span><b class="num good">${fmt(cin)}</b></div><div><span>مصاريف</span><b class="num bad">${fmt(out)}</b></div><div><span>الصافي</span><b class="num">${fmt(cin-out)}</b></div></div><div class="hint">إيجارات ${MONTHS[m]}: انسدد ${fmt(M.col)} من ${fmt(M.exp)}</div></div>
+  return `<div class="mcard"><div class="mh mnav"><button type="button" class="mini" data-mnav="-1" aria-label="الشهر اللي قبل">→ ${MONTHS[(m+11)%12]}</button><b>${MONTHS[m]} ${y}</b>${cur?'<span></span>':`<button type="button" class="mini" data-mnav="1" aria-label="الشهر اللي بعد">${MONTHS[(m+1)%12]} ←</button>`}</div><div class="mg"><div><span>دخل</span><b class="num good">${fmt(cin)}</b></div><div><span>مصاريف</span><b class="num bad">${fmt(out)}</b></div><div><span>الصافي</span><b class="num">${fmt(cin-out)}</b></div></div><div class="hint">إيجارات ${MONTHS[m]}: انسدد ${fmt(M.col)} من ${fmt(M.exp)}</div></div>
   ${state.canWrite?'<div class="qa3"><button class="btn primary" type="button" data-qa="pay">+ سجّل دفعة</button><button class="btn" type="button" data-qa="exp">+ مصروف</button></div>':''}
   <div class="mc mlinks">${lk('pays','الدفعات',state.pays.length+' دفعة مسجلة')}${lk('expenses','المصاريف',state.exps.length+' مصروف')}${lk('reports','التقارير','شهري وسنوي وصافي كل عمارة')}</div>
-  <section class="panel"><h3>آخر الدفعات</h3>${last.map(p=>{const u=state.units.find(z=>z.id===p.unitId);return `<div class="li"><div class="t"><b>${esc(u?label(u):p.label||'')}</b><span>${dmy(p.date)} · ${esc(p.method||'')}</span></div><div class="r"><span class="amt num">${fmt(p.amount)}</span></div></div>`}).join('')||'<p class="muted">ما فيه دفعات مسجلة.</p>'}</section>`;
+  ${Object.keys(byM).length?`<section class="panel"><h3>دخل ${MONTHS[m]} حسب طريقة الدفع</h3>${Object.entries(byM).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`<div class="li"><div class="t"><b>${esc(k)}</b><span>${mp.filter(p=>(p.method||'أخرى')===k).length} دفعة</span></div><div class="r"><span class="amt num">${fmt(v)}</span></div></div>`).join('')}</section>`:''}
+  <section class="panel"><h3>${cur?'آخر الدفعات':'كل دفعات '+MONTHS[m]+' <small>'+mp.length+'</small>'}</h3>${last.map(p=>{const u=state.units.find(z=>z.id===p.unitId);return `<div class="li"><div class="t"><b>${esc(u?label(u):p.label||'')}</b><span>${dmy(p.date)} · ${esc(p.method||'')}</span></div><div class="r"><span class="amt num">${fmt(p.amount)}</span></div></div>`}).join('')||'<p class="muted">ما فيه دفعات مسجلة.</p>'}</section>
+  ${!cur&&me.length?`<section class="panel"><h3>مصاريف ${MONTHS[m]} <small>${me.length}</small></h3>${me.map(x=>`<div class="li"><div class="t"><b>${esc(x.category||'')} · ${esc(x.label||x.prop||'')}</b><span>${dmy(x.date)}${x.note?' · '+esc(x.note):''}</span></div><div class="r"><span class="amt num">${fmt(x.amount)}</span></div></div>`).join('')}</section>`:''}`;
 }
 function bInfo(name){return state.bldgs.find(b=>b.name===name)||null}
 function renderBldgs(){
@@ -1229,7 +1239,12 @@ function payHint(){
   const w=rc.length?'انتبه: سجلت له دفعة '+fmt(rc[0].amount)+' بتاريخ '+dmy(rc[0].date)+'. تأكد إنها مو نفس الدفعة.':'';
   $('#payHint').innerHTML=esc(t)+(w?'<br><b style="color:var(--bad)">'+esc(w)+'</b>':'');
   $('#payHint').dataset.dup=w?'1':'';
+  const rem=i&&u.due?Math.max(0,Math.round(i-before)):0, ch=[];
+  if(i){ch.push(['full',rem&&before?'الباقي كامل · '+fmt(rem):'القسط كامل · '+fmt(i),rem&&before?rem:Math.round(i)]);ch.push(['half','نص '+(before?'الباقي':'القسط')+' · '+fmt(Math.round((before?rem:i)/2)),Math.round((before?rem:i)/2)])}
+  ch.push(['other','مبلغ ثاني (دفعة جزئية)','']);
+  $('#payChips').innerHTML=ch.map(([k,t,v])=>`<button type="button" data-pc="${k}" data-v="${v}" aria-pressed="${v!==''&&+v===amt?'true':'false'}">${t}</button>`).join('');
 }
+$('#payChips').addEventListener('click',e=>{const b=e.target.closest('[data-pc]');if(!b)return;const f=$('#payAmt');if(b.dataset.pc==='other'){f.value='';f.focus()}else f.value=b.dataset.v;payHint()});
 $('#payUnit').addEventListener('change',syncPay);
 $('#payAmt').addEventListener('input',payHint);
 $('#payForm').addEventListener('submit',async e=>{
@@ -1558,7 +1573,7 @@ function renderReports(){
   const mx=Math.max(1,...months.map(s=>Math.max(s.col,s.out)));
   const rate=S.exp?Math.round(S.col/S.exp*100)+'%':'—';
   const late=state.units.filter(u=>!vacant(u)&&(!prop||u.prop===prop)&&overdueCount(u)>0);
-  const lateAmt=late.reduce((a,u)=>a+overdueCount(u)*(inst(u)||0),0);
+  const lateAmt=late.reduce((a,u)=>a+owed(u),0);
   const props=prop?[prop]:Object.keys(PROP_T);
   const rows=props.map(p=>{const s=mStats(y,m,p);return `<tr><td>${PROP_T[p]}</td><td class="n">${fmt(s.exp)}</td><td class="n">${fmt(s.col)}</td><td class="n">${fmt(s.out)}</td><td class="n"><b style="color:${s.net<0?'var(--bad)':'inherit'}">${fmt(s.net)}</b></td></tr>`}).join('');
   return `<div class="rptools"><label class="hint" for="rpMonth">الشهر</label><input type="month" id="rpMonth" value="${state.rpMonth}"><button class="btn" type="button" id="rpPrint">طباعة / PDF</button><span class="hint">${prop?'العقار: '+PROP_T[prop]:'كل العقارات'} — غيّر العقار من الأزرار فوق</span></div>
@@ -1575,7 +1590,7 @@ function renderReports(){
   <div class="tbl-wrap"><table><thead><tr><th>العقار</th><th>المتوقع</th><th>المحصّل</th><th>المصاريف</th><th>الصافي</th></tr></thead><tbody>${rows}</tbody></table></div>
   ${netByBuilding(y,m,prop)}
   <div class="group-h"><span>المتأخر الحين</span><span class="num">${late.length} · ${fmt(lateAmt)} ريال</span></div>
-  ${late.length?`<div class="tbl-wrap"><table><thead><tr><th>الوحدة</th><th>المستأجر</th><th>من تاريخ</th><th>الدفعات</th><th>المبلغ</th><th></th></tr></thead><tbody>${late.map(u=>`<tr><td>${esc(label(u))}</td><td>${esc(u.tenant)}</td><td class="n">${dmy(u.due)}</td><td class="n">${overdueCount(u)}</td><td class="n">${inst(u)?fmt(overdueCount(u)*inst(u)):'ناقص'}</td><td><button class="btn" type="button" data-stmt="${u.id}">كشف</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">ما فيه متأخرات</div>'}
+  ${late.length?`<div class="tbl-wrap"><table><thead><tr><th>الوحدة</th><th>المستأجر</th><th>من تاريخ</th><th>الدفعات</th><th>المبلغ</th><th></th></tr></thead><tbody>${late.map(u=>`<tr><td>${esc(label(u))}</td><td>${esc(u.tenant)}</td><td class="n">${dmy(u.due)}</td><td class="n">${overdueCount(u)}</td><td class="n">${inst(u)?fmt(owed(u)):'ناقص'}</td><td><button class="btn" type="button" data-stmt="${u.id}">كشف</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">ما فيه متأخرات</div>'}
   <p class="hint">المحصّل محسوب من الدفعات المسجّلة في التطبيق، والمتوقع من مواعيد الأقساط. التقرير الشهري يوصلك إيميل أول كل شهر.</p>`;
 }
 $('#view').addEventListener('change',e=>{if(e.target.id==='rpMonth'){state.rpMonth=e.target.value||'';render()}if(e.target.id==='incPct'){try{localStorage.setItem('incPct',e.target.value)}catch(_){}render()}});
@@ -1584,7 +1599,7 @@ $('#view').addEventListener('change',e=>{if(e.target.id==='rpMonth'){state.rpMon
 function stData(u){
   const P=state.pays.filter(p=>p.unitId===u.id).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
   const oc=overdueCount(u), a=inst(u);
-  return {u,P,paid:P.reduce((s,p)=>s+(+p.amount||0),0),oc,owed:oc&&a?oc*a:0,a,
+  return {u,P,paid:P.reduce((s,p)=>s+(+p.amount||0),0),oc,owed:oc&&a?Math.max(0,oc*a-paidFor(u,u.due)):0,a,
     no:'S-'+iso(today()).replace(/-/g,'').slice(2)+'-'+String(u.id).slice(-3).toUpperCase(),date:dmy(iso(today()))};
 }
 function stHTML(d){
@@ -1704,7 +1719,7 @@ function weekText(){
   const col=P.reduce((a,p)=>a+(+p.amount||0),0), out=X.reduce((a,x)=>a+(+x.amount||0),0);
   const M=mStats(y,m,''), rate=M.exp?Math.round(M.col/M.exp*100)+'%':'—';
   const late=U.filter(u=>(days(u.due)??0)<0&&!promised(u)).sort((a,b)=>days(a.due)-days(b.due)), pr=U.filter(promised).sort((a,b)=>promK(a)-promK(b));
-  const lateAmt=late.reduce((a,u)=>a+overdueCount(u)*(inst(u)||0),0);
+  const lateAmt=late.reduce((a,u)=>a+owed(u),0);
   const nxt=U.filter(u=>{const k=days(u.due);return k!=null&&k>=0&&k<=10}).sort((a,b)=>days(a.due)-days(b.due));
   const need=U.filter(u=>cstat(u).g==='need'), expd=need.filter(u=>days(u.contractEnd)<0), soon=need.filter(u=>days(u.contractEnd)>=0).sort((a,b)=>days(a.contractEnd)-days(b.contractEnd));
   const yes=need.filter(u=>u.renewStatus==='وافق — ينتظر العقد').length, ct=need.filter(u=>u.renewStatus==='تم التواصل').length, no=need.filter(u=>u.renewStatus==='ما بيجدد').length;
@@ -1723,8 +1738,8 @@ function weekText(){
   L.push('• المتوقع حسب العقود: '+R(M.exp)+' · المحصّل: '+R(M.col)+' ('+rate+')');
   L.push('• المصاريف: '+R(M.out)+' · الصافي: '+R(M.net));
   H('المتأخر: '+late.length+(late.length?' · '+R(lateAmt):''));
-  late.forEach(u=>L.push('  - '+nm(u)+' · '+R(overdueCount(u)*(inst(u)||0))+' · من '+dmy(u.due)+(broke(u)?' · أخلف وعد '+dmy(u.promise):'')));
-  if(pr.length){H('وعود بالسداد: '+pr.length);pr.forEach(u=>L.push('  - '+nm(u)+' · '+R(overdueCount(u)*(inst(u)||0))+' · يسدد '+dmy(u.promise)+(u.promiseNote?' ('+u.promiseNote+')':'')))}
+  late.forEach(u=>L.push('  - '+nm(u)+' · '+R(owed(u))+' · من '+dmy(u.due)+(broke(u)?' · أخلف وعد '+dmy(u.promise):'')));
+  if(pr.length){H('وعود بالسداد: '+pr.length);pr.forEach(u=>L.push('  - '+nm(u)+' · '+R(owed(u))+' · يسدد '+dmy(u.promise)+(u.promiseNote?' ('+u.promiseNote+')':'')))}
   H('يحل خلال 10 أيام: '+nxt.length+(nxt.length?' · '+R(nxt.reduce((a,u)=>a+(inst(u)||0),0)):''));
   nxt.forEach(u=>L.push('  - '+dmy(u.due)+' · '+nm(u)+(inst(u)?' · '+R(inst(u)):'')));
   H('التجديد: '+need.length+' عقد ('+expd.length+' منتهي · '+soon.length+' ينتهي خلال 60 يوم)');
@@ -1808,7 +1823,7 @@ function renderHome(){
   const t=today(), y=t.getFullYear(), m=t.getMonth(), all=state.units, U=all.filter(u=>!vacant(u)&&!fam(u));
   const M=mStats(y,m,''), rate=M.exp?Math.min(100,Math.round(M.col/M.exp*100)):0;
   const late=U.filter(u=>(days(u.due)??0)<0&&!promised(u)).sort((a,b)=>days(a.due)-days(b.due)), pr=U.filter(promised);
-  const lateAmt=late.reduce((a,u)=>a+overdueCount(u)*(inst(u)||0),0);
+  const lateAmt=late.reduce((a,u)=>a+owed(u),0);
   const nxt=U.filter(u=>{const k=days(u.due);return k!=null&&k>=0&&k<=10}).sort((a,b)=>days(a.due)-days(b.due));
   const occ=all.length?Math.round((all.length-all.filter(vacant).length)/all.length*100):0;
   const need=U.filter(u=>cstat(u).g==='need'), yes=need.filter(u=>u.renewStatus==='وافق — ينتظر العقد').length;
@@ -1831,7 +1846,7 @@ function renderHome(){
     <div class="kc" data-go="units"><div class="l"><span>الإيجار السنوي</span></div><div class="v">${fmt(U.reduce((a,u)=>a+(+u.rent||0),0))}</div><div class="s">${all.length} وحدة · إشغال ${occ}%</div></div>
   </div>
   <div class="hgrid">
-    <div class="panel"><h3>المتأخرين والوعود <small>${late.length+pr.length}</small></h3>${late.concat(pr).length?late.concat(pr).map(u=>li(u,`<span class="amt num">${fmt(overdueCount(u)*(inst(u)||0))}</span>${promised(u)?`<span class="pill prom">وعد ${dmy(u.promise).slice(0,5)}</span>`:broke(u)?'<span class="pill bad">أخلف الوعد</span>':`<span class="pill bad">${-days(u.due)} يوم</span>`}${wa(u)}`)).join(''):'<p class="muted">ما فيه متأخرات، الحمدلله.</p>'}</div>
+    <div class="panel"><h3>المتأخرين والوعود <small>${late.length+pr.length}</small></h3>${late.concat(pr).length?late.concat(pr).map(u=>li(u,`<span class="amt num">${fmt(owed(u))}</span>${promised(u)?`<span class="pill prom">وعد ${dmy(u.promise).slice(0,5)}</span>`:broke(u)?'<span class="pill bad">أخلف الوعد</span>':`<span class="pill bad">${-days(u.due)} يوم</span>`}${wa(u)}`)).join(''):'<p class="muted">ما فيه متأخرات، الحمدلله.</p>'}</div>
     <div class="panel"><h3>آخر الدفعات <small><button class="mini" type="button" data-go="pays">الكل</button></small></h3>${lastP.length?lastP.map(p=>{const u=all.find(z=>z.id===p.unitId);return u?li(u,`<span class="amt num">${fmt(p.amount)}</span><span class="muted">${dmy(p.date).slice(0,5)}</span>`):''}).join(''):'<p class="muted">ما فيه دفعات مسجلة.</p>'}</div>
     <div class="panel"><h3>يحل قريب <small>خلال 10 أيام</small></h3>${nxt.length?nxt.slice(0,8).map(u=>li(u,`<span class="amt num">${inst(u)?fmt(inst(u)):'—'}</span><span class="pill warn">${dmy(u.due).slice(0,5)}</span>${wa(u)}`)).join('')+(nxt.length>8?`<div class="li"><span class="muted">و${nxt.length-8} غيرهم</span><button class="mini" type="button" data-go="due">الكل</button></div>`:''):'<p class="muted">ما فيه دفعات خلال 10 أيام.</p>'}</div>
     <div class="panel"><h3>تحتاج متابعة</h3>
@@ -1914,6 +1929,7 @@ $('#view').addEventListener('click',e=>{
   const bl=e.target.closest('[data-bldg]');if(bl&&!be&&!e.target.closest('a,[data-addu]')){state.bldg=bl.dataset.bldg;goTab('bldg');return}if(be){openBldg(be.dataset.bedit,be.dataset.bprop);return}
   const p=e.target.closest('[data-prof]');if(p&&!e.target.closest('a,select')){openProf(p.dataset.prof);e.stopImmediatePropagation();return}
   const g=e.target.closest('[data-go]');if(g){goTab(g.dataset.go,g.dataset.prop);return}
+  const mn=e.target.closest('[data-mnav]');if(mn){state.mOff=Math.min(0,(state.mOff||0)+(+mn.dataset.mnav));render();return}
   const dv=e.target.closest('[data-dview]');if(dv){state.dview=dv.dataset.dview;render();return}
   const cn=e.target.closest('[data-calnav]');if(cn){calMove(+cn.dataset.calnav);return}
   const cd=e.target.closest('[data-calday]');if(cd){calDay=+cd.dataset.calday;render();return}
